@@ -1,0 +1,12 @@
+{
+    "autodeskProduct": "Fusion",
+    "type": "script",
+    "author": "mawildoer; modernized by Codex",
+    "description": {
+        "": "Parametric cycloidal-drive and FeatureScript-style three-part bearing generator"
+    },
+    "version": "3.1.0",
+    "supportedOS": "windows|mac",
+    "editEnabled": true,
+    "iconFilename": "ScriptIcon.svg"
+}

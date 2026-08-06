@@ -89,19 +89,19 @@ def run(context):
     # the ball pitch diameter, not the bearing bore.
     parameters.addParameter(
         'standaloneBearingBoreDiameter', 'mm',
-        '[Standalone] Bore diameter', 1.500, mode='standalone',
+        '[Standalone] Bore diameter', 3.785335516, mode='standalone',
     )
     parameters.addParameter(
         'standaloneBearingPitchDiameter', 'mm',
-        '[Standalone] Ball pitch diameter', 4.000, mode='standalone',
+        '[Standalone] Ball pitch diameter', 5.000, mode='standalone',
     )
     parameters.addParameter(
         'standaloneBearingOuterDiameter', 'mm',
-        '[Standalone] Outside diameter', 5.000, mode='standalone',
+        '[Standalone] Outside diameter', 6.000, mode='standalone',
     )
     parameters.addParameter(
         'standaloneBearingWidth', 'mm',
-        '[Standalone] Bearing width', 0.800, mode='standalone',
+        '[Standalone] Bearing width', 1.000, mode='standalone',
     )
 
     # Hidden X1 Carbon / high-quality FDM preset. These appear only when the
@@ -140,12 +140,12 @@ def run(context):
         'Cage-to-race clearance', 0.030, advanced=True,
     )
     parameters.addParameter(
-        'bearingCageSplitWidth', 'mm',
-        'Cage loading-slot width', 0.100, advanced=True,
+        'bearingCageSlotWidth', 'mm',
+        'Repeated cage-slot width', 0.100, advanced=True,
     )
     parameters.addParameter(
         'bearingCageSlotOffset', 'mm',
-        'Cage loading-slot offset', 0.200, advanced=True,
+        'Repeated cage-slot offset', 0.200, advanced=True,
     )
     parameters.addParameter(
         'bearingShoulderThickness', 'mm',
@@ -168,7 +168,7 @@ def run(context):
         advanced=True, mode='standalone',
     )
 
-    fusionUtils.run(parameters, 'CycloidalDriveAssemblyV7', CreatedObject())
+    fusionUtils.run(parameters, 'CycloidalDriveAssemblyV8', CreatedObject())
 
 
 class CreatedObject:

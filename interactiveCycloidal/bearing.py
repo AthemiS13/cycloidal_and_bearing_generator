@@ -1,4 +1,4 @@
-"""Fusion construction for the supplied FeatureScript-style ball bearing."""
+"""Fusion construction for the supplied Onshape deep-groove bearing."""
 
 import math
 
@@ -22,16 +22,20 @@ def _boolean(manager, target, tool, operation, label):
         raise RuntimeError('Fusion failed to create {}.'.format(label))
 
 
-def _cylinder(manager, x, y, z, height, radius):
+def _frustum(manager, x, y, z_start, z_end, start_radius, end_radius):
     body = manager.createCylinderOrCone(
-        adsk.core.Point3D.create(x, y, z),
-        radius,
-        adsk.core.Point3D.create(x, y, z + height),
-        radius,
+        adsk.core.Point3D.create(x, y, z_start),
+        start_radius,
+        adsk.core.Point3D.create(x, y, z_end),
+        end_radius,
     )
     if not body:
-        raise RuntimeError('Fusion failed to create a bearing cylinder.')
+        raise RuntimeError('Fusion failed to create a bearing cylinder or cone.')
     return body
+
+
+def _cylinder(manager, x, y, z, height, radius):
+    return _frustum(manager, x, y, z, z + height, radius, radius)
 
 
 def _annulus(manager, x, y, z, height, inner_radius, outer_radius):
@@ -46,7 +50,19 @@ def _annulus(manager, x, y, z, height, inner_radius, outer_radius):
     return target
 
 
-def _cut_raceway(manager, body, x, y, z_center, dimensions):
+def _cut_inner_tangent(manager, body, x, y, z1, z2, r1, r2, wall_radius):
+    """Trim an inner race outside the FeatureScript's 45-degree tangent."""
+    epsilon = 1e-5
+    outer = _frustum(
+        manager, x, y, z1, z2, wall_radius + epsilon, wall_radius + epsilon
+    )
+    inner = _frustum(manager, x, y, z1, z2, r1, r2)
+    _boolean(manager, outer, inner, _DIFFERENCE, 'inner-race tangent tool')
+    _boolean(manager, body, outer, _DIFFERENCE, 'inner-race tangent')
+
+
+def _cut_raceway(manager, body, x, y, z_center, dimensions, race_side):
+    """Cut the measured circular contact arc and its 45-degree transitions."""
     torus = manager.createTorus(
         adsk.core.Point3D.create(x, y, z_center),
         adsk.core.Vector3D.create(0, 0, 1),
@@ -56,6 +72,40 @@ def _cut_raceway(manager, body, x, y, z_center, dimensions):
     if not torus:
         raise RuntimeError('Fusion failed to create the circular raceway tool.')
     _boolean(manager, body, torus, _DIFFERENCE, 'circular bearing raceway')
+
+    contact = dimensions['race_contact_offset']
+    tangent = dimensions['race_tangent_end_z']
+    pitch = dimensions['pitch_radius']
+    if race_side == 'inner':
+        wall = dimensions['inner_race_outer_radius']
+        contact_radius = pitch - contact
+        _cut_inner_tangent(
+            manager, body, x, y,
+            z_center + contact, z_center + tangent,
+            contact_radius, wall, wall,
+        )
+        _cut_inner_tangent(
+            manager, body, x, y,
+            z_center - tangent, z_center - contact,
+            wall, contact_radius, wall,
+        )
+    elif race_side == 'outer':
+        wall = dimensions['outer_race_inner_radius']
+        contact_radius = pitch + contact
+        top = _frustum(
+            manager, x, y,
+            z_center + contact, z_center + tangent,
+            contact_radius, wall,
+        )
+        _boolean(manager, body, top, _DIFFERENCE, 'outer-race top tangent')
+        bottom = _frustum(
+            manager, x, y,
+            z_center - tangent, z_center - contact,
+            wall, contact_radius,
+        )
+        _boolean(manager, body, bottom, _DIFFERENCE, 'outer-race bottom tangent')
+    else:
+        raise ValueError('Unknown bearing race side: {}'.format(race_side))
 
 
 def _persist_component(parent, name, named_bodies):
@@ -85,99 +135,103 @@ def _race_pair(dimensions, x, y, z):
     z_center = z + width / 2
 
     inner = _annulus(
-        manager,
-        x,
-        y,
-        z,
-        width,
+        manager, x, y, z, width,
         dimensions['bore_radius'],
         dimensions['inner_race_outer_radius'],
     )
-    _cut_raceway(manager, inner, x, y, z_center, dimensions)
+    _cut_raceway(manager, inner, x, y, z_center, dimensions, 'inner')
 
     outer = _annulus(
-        manager,
-        x,
-        y,
-        z,
-        width,
+        manager, x, y, z, width,
         dimensions['outer_race_inner_radius'],
         dimensions['outer_radius'],
     )
-    _cut_raceway(manager, outer, x, y, z_center, dimensions)
+    _cut_raceway(manager, outer, x, y, z_center, dimensions, 'outer')
     return inner, outer
 
 
 def _cage_body(dimensions, x, y, z):
-    """Create the script-style separator cage without modeling fake balls."""
+    """Create the patterned separator cage from the supplied FeatureScript."""
     manager = _manager()
     cage = _annulus(
-        manager,
-        x,
-        y,
-        z,
-        dimensions['width'],
+        manager, x, y, z, dimensions['width'],
         dimensions['cage_inner_radius'],
         dimensions['cage_outer_radius'],
     )
     z_center = z + dimensions['width'] / 2
 
-    # The spherical pockets leave continuous rails at both axial faces and
-    # separator webs between balls, matching the supplied patterned cage idea.
     for index in range(dimensions['ball_count']):
         angle = 2 * math.pi * index / dimensions['ball_count']
+        cosine = math.cos(angle)
+        sine = math.sin(angle)
+        ball_x = x + dimensions['pitch_radius'] * cosine
+        ball_y = y + dimensions['pitch_radius'] * sine
         pocket = manager.createSphere(
-            adsk.core.Point3D.create(
-                x + dimensions['pitch_radius'] * math.cos(angle),
-                y + dimensions['pitch_radius'] * math.sin(angle),
-                z_center,
-            ),
+            adsk.core.Point3D.create(ball_x, ball_y, z_center),
             dimensions['cage_pocket_radius'],
         )
         if not pocket:
             raise RuntimeError('Fusion failed to create a cage ball pocket.')
         _boolean(manager, cage, pocket, _DIFFERENCE, 'cage ball pocket')
 
-    if dimensions['cage_split_width'] > 0:
-        split_length = (
-            2 * dimensions['cage_half_span']
-            + dimensions['cage_slot_offset']
-            + 0.02
+        slot_width = dimensions['cage_slot_width']
+        if slot_width <= 0:
+            continue
+        slot_height = (
+            dimensions['width'] / 2
+            - dimensions['cage_slot_z_start']
         )
-        split_box = adsk.core.OrientedBoundingBox3D.create(
-            adsk.core.Point3D.create(
-                x + dimensions['pitch_radius']
-                + dimensions['cage_slot_offset'] / 2,
-                y,
-                z_center,
-            ),
-            adsk.core.Vector3D.create(1, 0, 0),
-            adsk.core.Vector3D.create(0, 1, 0),
-            split_length,
-            dimensions['cage_split_width'],
-            dimensions['width'] + 0.02,
+        if slot_height <= 0:
+            raise ValueError('Cage relief slots do not fit within bearing width.')
+        radial = adsk.core.Vector3D.create(cosine, sine, 0)
+        tangent = adsk.core.Vector3D.create(-sine, cosine, 0)
+        slot_distance = (
+            dimensions['cage_slot_tangent_start'] + slot_width / 2
         )
-        split_tool = manager.createBox(split_box)
-        if not split_tool:
-            raise RuntimeError('Fusion failed to create the cage loading slot.')
-        _boolean(manager, cage, split_tool, _DIFFERENCE, 'cage loading slot')
+        for side in (-1, 1):
+            center = adsk.core.Point3D.create(
+                ball_x - sine * side * slot_distance,
+                ball_y + cosine * side * slot_distance,
+                z_center
+                + (
+                    dimensions['cage_slot_z_start']
+                    + dimensions['width'] / 2
+                ) / 2,
+            )
+            box = adsk.core.OrientedBoundingBox3D.create(
+                center,
+                radial,
+                tangent,
+                2 * dimensions['cage_half_span'] + 0.002,
+                slot_width,
+                slot_height + 0.002,
+            )
+            tool = manager.createBox(box)
+            if not tool:
+                raise RuntimeError(
+                    'Fusion failed to create a repeated cage relief slot.'
+                )
+            _boolean(
+                manager, cage, tool, _DIFFERENCE,
+                'repeated cage relief slot',
+            )
     return cage
 
 
 def create_standalone(parent, dimensions):
-    """Create exactly the three bearing parts from the supplied script."""
+    """Create the same three part classes as the Onshape FeatureScript."""
     inner, outer = _race_pair(dimensions, 0, 0, 0)
     _persist_component(
         parent, 'Standalone bearing - inner race',
-        [('Inner race with circular groove', inner)],
+        [('Inner race with deep groove', inner)],
     )
     _persist_component(
         parent, 'Standalone bearing - outer race',
-        [('Outer race with circular groove', outer)],
+        [('Outer race with deep groove', outer)],
     )
     _persist_component(
         parent, 'Standalone bearing - separator cage',
-        [('Split separator cage', _cage_body(dimensions, 0, 0, 0))],
+        [('Patterned separator cage', _cage_body(dimensions, 0, 0, 0))],
     )
 
 
@@ -186,11 +240,7 @@ def _integrated_inner_races(
 ):
     manager = _manager()
     body = _annulus(
-        manager,
-        0,
-        0,
-        0,
-        stack_height,
+        manager, 0, 0, 0, stack_height,
         dimensions['shaft_bore_radius'],
         dimensions['sleeve_outer_radius'],
     )
@@ -200,11 +250,7 @@ def _integrated_inner_races(
     )
     for x, z in rows:
         journal = _cylinder(
-            manager,
-            x,
-            0,
-            z,
-            dimensions['width'],
+            manager, x, 0, z, dimensions['width'],
             dimensions['inner_race_outer_radius'],
         )
         _boolean(
@@ -212,10 +258,7 @@ def _integrated_inner_races(
         )
 
     shaft_tool = _cylinder(
-        manager,
-        0,
-        0,
-        -1e-5,
+        manager, 0, 0, -1e-5,
         stack_height + 2e-5,
         dimensions['shaft_bore_radius'],
     )
@@ -223,12 +266,9 @@ def _integrated_inner_races(
 
     for x, z in rows:
         _cut_raceway(
-            manager,
-            body,
-            x,
-            0,
+            manager, body, x, 0,
             z + dimensions['width'] / 2,
-            dimensions,
+            dimensions, 'inner',
         )
     return body
 
@@ -236,21 +276,14 @@ def _integrated_inner_races(
 def _integrated_outer_race(dimensions, x, z):
     manager = _manager()
     body = _annulus(
-        manager,
-        x,
-        0,
-        z,
-        dimensions['width'],
+        manager, x, 0, z, dimensions['width'],
         dimensions['outer_race_inner_radius'],
         dimensions['outer_radius'],
     )
     _cut_raceway(
-        manager,
-        body,
-        x,
-        0,
+        manager, body, x, 0,
         z + dimensions['width'] / 2,
-        dimensions,
+        dimensions, 'outer',
     )
 
     overlap = 1e-4
@@ -259,10 +292,7 @@ def _integrated_outer_race(dimensions, x, z):
         z + dimensions['width'] - overlap,
     ):
         shoulder = _annulus(
-            manager,
-            x,
-            0,
-            shoulder_z,
+            manager, x, 0, shoulder_z,
             dimensions['shoulder_thickness'] + overlap,
             dimensions['outer_race_inner_radius'],
             dimensions['shoulder_outer_radius'],
@@ -279,18 +309,15 @@ def create_integrated(
     disc_gap,
     stack_height,
 ):
-    """Create two concentric race pairs at opposite eccentric offsets."""
+    """Create two opposite-phase race pairs and their patterned cages."""
     _persist_component(
         parent,
         'Input sleeve with two eccentric inner races',
         [(
             'Shaft sleeve and eccentric inner raceways',
             _integrated_inner_races(
-                dimensions,
-                eccentricity,
-                disc_thickness,
-                disc_gap,
-                stack_height,
+                dimensions, eccentricity, disc_thickness,
+                disc_gap, stack_height,
             ),
         )],
     )
@@ -312,7 +339,7 @@ def create_integrated(
             parent,
             'Bearing cam {} - separator cage'.format(label),
             [(
-                'Bearing {} separator cage'.format(label),
+                'Bearing {} patterned separator cage'.format(label),
                 _cage_body(dimensions, x, 0, z),
             )],
         )

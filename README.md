@@ -36,8 +36,11 @@ meaning and topology:
   centres. It is not the bore diameter.
 - Both circular race grooves are centred on that pitch circle.
 - The groove radius is `ball radius + ball-to-race clearance`.
+- Each circular contact arc changes into the straight race wall through the
+  same 45-degree tangent used by the FeatureScript.
 - The result contains exactly three printable components: inner race, outer
-  race, and a split separator cage with patterned ball pockets.
+  race, and a separator cage with spherical pockets plus two repeated loading
+  relief slots at every ball position.
 - It intentionally does not create ball solids. Install real balls of the
   requested diameter in the printed races and cage.
 
@@ -58,7 +61,7 @@ Gearbox mode creates:
 - correctly phase-clocked profiles and output holes;
 - a hollow input sleeve with two offset inner bearing raceways;
 - two outer-race eccentric cams with axial retaining shoulders;
-- two split separator cages;
+- two patterned separator cages with paired relief slots;
 - fixed ring pins and output-carrier rollers;
 - separate, clearly named Fusion components for continued mechanical design.
 

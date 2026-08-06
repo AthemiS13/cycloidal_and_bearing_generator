@@ -13,7 +13,7 @@ def run(context):
     """Reload every local module, then show the input dialog."""
     # Fusion keeps the Python process alive between script runs. Reload the
     # bearing modules explicitly so installing an update cannot leave V6
-    # geometry cached behind the V7 command dialog.
+    # geometry cached behind the V8 command dialog.
     importlib.reload(fusionUtils)
     importlib.reload(bearing_geometry)
     importlib.reload(bearing)

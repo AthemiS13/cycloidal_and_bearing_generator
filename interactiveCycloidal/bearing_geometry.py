@@ -1,7 +1,9 @@
 """Bearing dimensions reconstructed from the supplied Onshape FeatureScript.
 
-All lengths use Fusion's internal centimetre unit. The script's diameter input
-is the ball pitch diameter: both race grooves are centred on that circle.
+All lengths use Fusion's internal centimetre unit. The FeatureScript's
+``diameter`` input is the ball pitch diameter: both race grooves are centred
+on that circle. The race profile is a 45-degree circular contact arc followed
+by a 45-degree tangent to the straight race wall.
 """
 
 import math
@@ -47,21 +49,29 @@ def _common(values):
         values, 'bearingAxialWallThickness', 'Race axial wall'
     )
     cage_ball_clearance = _non_negative(
-        values, 'bearingCageBallClearance', 'Cage-to-ball clearance'
+        values, 'bearingCageBallClearance', 'Cage-to-groove clearance'
     )
     cage_race_clearance = _non_negative(
         values, 'bearingCageRaceClearance', 'Cage-to-race clearance'
     )
-    cage_split_width = _non_negative(
-        values, 'bearingCageSplitWidth', 'Cage loading-slot width'
+    cage_slot_width = _non_negative(
+        values, 'bearingCageSlotWidth', 'Repeated cage-slot width'
     )
     cage_slot_offset = _non_negative(
-        values, 'bearingCageSlotOffset', 'Cage loading-slot offset'
+        values, 'bearingCageSlotOffset', 'Repeated cage-slot offset'
     )
 
     ball_radius = ball_diameter / 2
     groove_radius = ball_radius + race_clearance
-    cage_half_span = race_separation / 2 - cage_race_clearance
+    race_half_separation = race_separation / 2
+    contact_offset = groove_radius / math.sqrt(2)
+    tangent_end_z = 2 * contact_offset - race_half_separation
+    if tangent_end_z <= contact_offset:
+        raise ValueError(
+            'Race separation is too large for the 45-degree groove transition.'
+        )
+
+    cage_half_span = race_half_separation - cage_race_clearance
     if cage_half_span <= 0:
         raise ValueError(
             'Cage-to-race clearance consumes the entire gap between races.'
@@ -74,12 +84,17 @@ def _common(values):
         'groove_radius': groove_radius,
         'race_clearance': race_clearance,
         'race_separation': race_separation,
+        'race_half_separation': race_half_separation,
+        'race_contact_offset': contact_offset,
+        'race_tangent_end_z': tangent_end_z,
         'axial_wall': axial_wall,
         'cage_ball_clearance': cage_ball_clearance,
         'cage_race_clearance': cage_race_clearance,
-        'cage_split_width': cage_split_width,
+        'cage_slot_width': cage_slot_width,
         'cage_slot_offset': cage_slot_offset,
-        'cage_pocket_radius': ball_radius + cage_ball_clearance,
+        # The source sketch offsets its cage-pocket circle 0.25 mm from the
+        # already-clearanced groove circle, not directly from the steel ball.
+        'cage_pocket_radius': groove_radius + cage_ball_clearance,
         'cage_half_span': cage_half_span,
     }
 
@@ -91,11 +106,15 @@ def _finish(common, pitch_radius, bore_radius, outer_radius, width):
         )
 
     groove_radius = common['groove_radius']
-    if width < 2 * (groove_radius + common['axial_wall']):
-        minimum_width = 2 * (groove_radius + common['axial_wall'])
+    minimum_width = 2 * (
+        common['race_tangent_end_z'] + common['axial_wall']
+    )
+    if width < minimum_width:
         raise ValueError(
-            'Bearing width is too small for these balls. Use at least '
-            '{:.3f} mm.'.format(minimum_width * 10)
+            'Bearing width is too small for the Onshape-style groove and '
+            '45-degree tangent. Use at least {:.3f} mm.'.format(
+                minimum_width * 10
+            )
         )
 
     if pitch_radius <= bore_radius or pitch_radius >= outer_radius:
@@ -111,10 +130,10 @@ def _finish(common, pitch_radius, bore_radius, outer_radius, width):
         )
 
     inner_race_outer_radius = (
-        pitch_radius - common['race_separation'] / 2
+        pitch_radius - common['race_half_separation']
     )
     outer_race_inner_radius = (
-        pitch_radius + common['race_separation'] / 2
+        pitch_radius + common['race_half_separation']
     )
     if inner_race_outer_radius <= bore_radius:
         raise ValueError('The inner race has no radial body left.')
@@ -122,9 +141,7 @@ def _finish(common, pitch_radius, bore_radius, outer_radius, width):
         raise ValueError('The outer race has no radial body left.')
 
     chord = 2 * pitch_radius * math.sin(math.pi / common['ball_count'])
-    required_chord = (
-        common['ball_diameter'] + 2 * common['cage_ball_clearance']
-    )
+    required_chord = 2 * common['cage_pocket_radius']
     if chord <= required_chord:
         maximum_count = max(
             4,
@@ -138,13 +155,8 @@ def _finish(common, pitch_radius, bore_radius, outer_radius, width):
             ),
         )
         raise ValueError(
-            'Bearing balls overlap. Use at most {} balls or increase the '
-            'ball pitch diameter.'.format(maximum_count)
-        )
-
-    if common['cage_split_width'] >= chord - common['ball_diameter']:
-        raise ValueError(
-            'Cage loading-slot width is larger than the gap between balls.'
+            'Bearing cage pockets overlap. Use at most {} balls or increase '
+            'the ball pitch diameter.'.format(maximum_count)
         )
 
     result = dict(common)
@@ -160,6 +172,10 @@ def _finish(common, pitch_radius, bore_radius, outer_radius, width):
         'cage_inner_radius': pitch_radius - common['cage_half_span'],
         'cage_outer_radius': pitch_radius + common['cage_half_span'],
         'ball_chord': chord,
+        'cage_slot_z_start': common['ball_diameter'] / 8,
+        'cage_slot_tangent_start': (
+            groove_radius + common['cage_slot_offset']
+        ),
     })
     return result
 
