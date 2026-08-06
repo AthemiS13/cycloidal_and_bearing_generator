@@ -1,0 +1,12 @@
+{
+    "autodeskProduct": "Fusion",
+    "type": "script",
+    "author": "mawildoer; modernized by Codex",
+    "description": {
+        "": "Parametric cycloidal-drive and deep-groove ball-bearing generator"
+    },
+    "version": "3.0.0",
+    "supportedOS": "windows|mac",
+    "editEnabled": true,
+    "iconFilename": "ScriptIcon.svg"
+}

@@ -1,0 +1,179 @@
+"""Fusion command-dialog helpers used by the cycloidal generator."""
+
+import traceback
+
+import adsk.core
+import adsk.fusion
+
+
+# Fusion event objects do not retain their Python handlers. Modern Fusion can
+# schedule command creation after run() returns, so this must be module-global.
+_handlers = []
+
+
+class CommandExecuteHandler(adsk.core.CommandEventHandler):
+    """Read the dialog values and build the assembly."""
+
+    def __init__(self, app, ui, object_class, input_parameters):
+        super().__init__()
+        self.object_class = object_class
+        self.app = app
+        self.parameters = input_parameters
+        self.ui = ui
+
+    def notify(self, args):
+        try:
+            units_manager = self.app.activeProduct.unitsManager
+            inputs = args.firingEvent.sender.commandInputs
+
+            for current_input in inputs:
+                parameter = self.parameters.parameter_dict[current_input.id]
+                self.object_class.parameters[current_input.id] = (
+                    units_manager.evaluateExpression(
+                        current_input.expression, parameter.units
+                    )
+                )
+
+            self.object_class.build(self.app, self.ui)
+            args.isValidResult = True
+        except Exception:
+            if self.ui:
+                self.ui.messageBox('Failed:\n{}'.format(traceback.format_exc()))
+
+
+class CommandDestroyHandler(adsk.core.CommandEventHandler):
+    """Release retained event handlers when the command closes."""
+
+    def __init__(self, ui):
+        super().__init__()
+        self.ui = ui
+
+    def notify(self, args):
+        try:
+            _handlers.clear()
+            adsk.terminate()
+        except Exception:
+            if self.ui:
+                self.ui.messageBox('Failed:\n{}'.format(traceback.format_exc()))
+
+
+class CommandCreatedHandler(adsk.core.CommandCreatedEventHandler):
+    """Populate a newly created Fusion command with value inputs."""
+
+    def __init__(self, app, ui, object_class, input_parameters):
+        super().__init__()
+        self.object_class = object_class
+        self.app = app
+        self.parameters = input_parameters
+        self.ui = ui
+
+    def notify(self, args):
+        try:
+            command = args.command
+            command.isRepeatable = False
+
+            on_execute = CommandExecuteHandler(
+                self.app, self.ui, self.object_class, self.parameters
+            )
+            command.execute.add(on_execute)
+            _handlers.append(on_execute)
+
+
+            on_destroy = CommandDestroyHandler(self.ui)
+            command.destroy.add(on_destroy)
+            _handlers.append(on_destroy)
+
+            inputs = command.commandInputs
+            for parameter in self.parameters.parameter_list:
+                initial_value = adsk.core.ValueInput.createByReal(
+                    parameter.default_value
+                )
+                inputs.addValueInput(
+                    parameter.id,
+                    parameter.description,
+                    parameter.units,
+                    initial_value,
+                )
+        except Exception:
+            if self.ui:
+                self.ui.messageBox('Failed:\n{}'.format(traceback.format_exc()))
+
+
+class Parameter:
+    """Definition of one value input shown in the Fusion command dialog."""
+
+    def __init__(self, name, units, description, default_value):
+        self.id = name
+        self.units = units
+        self.description = description
+        self.default_value = default_value
+
+
+class Parameters:
+    """Ordered collection of command input definitions."""
+
+    def __init__(self):
+        self.parameter_list = []
+        self.parameter_dict = {}
+
+    def addParameter(self, name, units, description, default_value):
+        parameter = Parameter(name, units, description, default_value)
+        self.parameter_list.append(parameter)
+        self.parameter_dict[name] = parameter
+
+
+def createNewComponent(app):
+    """Backward-compatible helper retained for legacy callers."""
+    design = adsk.fusion.Design.cast(app.activeProduct)
+    return design.rootComponent.occurrences.addNewComponent(
+        adsk.core.Matrix3D.create()
+    ).component
+
+
+def run(parameters, command_id, created_object):
+    """Register and asynchronously launch the parameter command."""
+    global _handlers
+
+    app = adsk.core.Application.get()
+    ui = app.userInterface if app else None
+    try:
+        design = adsk.fusion.Design.cast(app.activeProduct)
+        if not design:
+            ui.messageBox(
+                'Open a Fusion Design document, switch to the Design workspace, '
+                'and run the script again.'
+            )
+            return
+
+        # Drop any completed prior invocation before retaining this command's
+        # handlers. The list must remain alive after this function returns.
+        _handlers.clear()
+
+        command_definitions = ui.commandDefinitions
+        command_definition = command_definitions.itemById(command_id)
+        if not command_definition:
+            command_definition = command_definitions.addButtonDefinition(
+                command_id,
+                'Create Cycloidal Drive Assembly',
+                'Create a parametric dual-disc cycloidal-drive assembly',
+                '',
+            )
+
+        on_created = CommandCreatedHandler(
+            app, ui, created_object, parameters
+        )
+        command_definition.commandCreated.add(on_created)
+        _handlers.append(on_created)
+
+        # Command execution can now complete asynchronously. Prevent Fusion
+        # from terminating this script and releasing the handlers in between.
+        adsk.autoTerminate(False)
+        if not command_definition.execute():
+            raise RuntimeError(
+                'Fusion refused to start the cycloidal-drive parameter command.'
+            )
+    except Exception:
+        if ui:
+            ui.messageBox('Failed:\n{}'.format(traceback.format_exc()))
+        _handlers.clear()
+        adsk.terminate()

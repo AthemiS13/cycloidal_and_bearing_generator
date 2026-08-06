@@ -1,0 +1,346 @@
+"""Fusion command-dialog helpers used by the cycloidal generator."""
+
+import json
+import math
+import os
+import threading
+import traceback
+import uuid
+
+import adsk.core
+import adsk.fusion
+
+
+# Fusion event objects do not retain their Python handlers. Modern Fusion can
+# schedule command creation after run() returns, so this must be module-global.
+_handlers = []
+
+# Wait for the user to stop typing before regenerating Fusion preview geometry.
+# This is deliberately long enough to enter a multi-digit value comfortably.
+PREVIEW_DELAY_SECONDS = 1.25
+
+
+class CommandExecuteHandler(adsk.core.CommandEventHandler):
+    """Read the dialog values and build the assembly."""
+
+    def __init__(
+        self, app, ui, object_class, input_parameters, is_preview=False,
+        preview_controller=None,
+    ):
+        super().__init__()
+        self.object_class = object_class
+        self.app = app
+        self.parameters = input_parameters
+        self.ui = ui
+        self.is_preview = is_preview
+        self.preview_controller = preview_controller
+
+    def notify(self, args):
+        try:
+            # Fusion also raises executePreview automatically after an input
+            # change. Ignore those immediate events; only the debouncer is
+            # allowed to authorize one expensive regeneration.
+            if self.is_preview and not self.preview_controller.consume_request():
+                return
+
+            units_manager = self.app.activeProduct.unitsManager
+            inputs = args.firingEvent.sender.commandInputs
+
+            for current_input in inputs:
+                parameter = self.parameters.parameter_dict[current_input.id]
+                self.object_class.parameters[current_input.id] = (
+                    units_manager.evaluateExpression(
+                        current_input.expression, parameter.units
+                    )
+                )
+
+            self.object_class.build(self.app, self.ui)
+            if self.is_preview:
+                # Keep preview geometry transactional so Fusion replaces it on
+                # the next preview and still performs the final execute on OK.
+                args.isValidResult = False
+            else:
+                self.parameters.saveValues(self.object_class.parameters)
+                args.isValidResult = True
+        except Exception:
+            # An unfinished expression (for example just "-") is normal while
+            # typing. Leave the previous preview visible and do not interrupt.
+            if self.ui and not self.is_preview:
+                self.ui.messageBox('Failed:\n{}'.format(traceback.format_exc()))
+
+
+class DebouncedPreview:
+    """Request Fusion previews on its main thread after typing becomes idle."""
+
+    def __init__(self, app, command, delay=PREVIEW_DELAY_SECONDS):
+        self.app = app
+        self.command = command
+        self.delay = delay
+        self.event_id = 'CycloidalDrivePreview-{}'.format(uuid.uuid4().hex)
+        self.custom_event = app.registerCustomEvent(self.event_id)
+        if not self.custom_event:
+            raise RuntimeError('Fusion could not register the preview event.')
+        self.timer = None
+        self.generation = 0
+        self.closed = False
+        self.preview_requested = False
+
+    def schedule(self):
+        self.generation += 1
+        self.preview_requested = False
+        generation = self.generation
+        if self.timer:
+            self.timer.cancel()
+        self.timer = threading.Timer(self.delay, self._fire, (generation,))
+        self.timer.daemon = True
+        self.timer.start()
+
+    def _fire(self, generation):
+        if not self.closed and generation == self.generation:
+            self.app.fireCustomEvent(self.event_id, str(generation))
+
+    def execute_if_current(self, generation):
+        if self.closed or generation != self.generation:
+            return
+        self.timer = None
+        self.preview_requested = True
+        if not self.command.doExecutePreview():
+            self.preview_requested = False
+
+    def consume_request(self):
+        if not self.preview_requested:
+            return False
+        self.preview_requested = False
+        return True
+
+    def close(self):
+        self.closed = True
+        self.generation += 1
+        if self.timer:
+            self.timer.cancel()
+            self.timer = None
+        try:
+            self.app.unregisterCustomEvent(self.event_id)
+        except Exception:
+            pass
+
+
+class CustomPreviewEventHandler(adsk.core.CustomEventHandler):
+    def __init__(self, controller):
+        super().__init__()
+        self.controller = controller
+
+    def notify(self, args):
+        try:
+            self.controller.execute_if_current(int(args.additionalInfo))
+        except Exception:
+            # Preview failure should not close the dialog or block final OK.
+            pass
+
+
+class InputChangedHandler(adsk.core.InputChangedEventHandler):
+    def __init__(self, controller):
+        super().__init__()
+        self.controller = controller
+
+    def notify(self, args):
+        self.controller.schedule()
+
+
+class CommandDestroyHandler(adsk.core.CommandEventHandler):
+    """Release retained event handlers when the command closes."""
+
+    def __init__(self, ui, preview_controller):
+        super().__init__()
+        self.ui = ui
+        self.preview_controller = preview_controller
+
+    def notify(self, args):
+        try:
+            self.preview_controller.close()
+            _handlers.clear()
+            adsk.terminate()
+        except Exception:
+            if self.ui:
+                self.ui.messageBox('Failed:\n{}'.format(traceback.format_exc()))
+
+
+class CommandCreatedHandler(adsk.core.CommandCreatedEventHandler):
+    """Populate a newly created Fusion command with value inputs."""
+
+    def __init__(self, app, ui, object_class, input_parameters):
+        super().__init__()
+        self.object_class = object_class
+        self.app = app
+        self.parameters = input_parameters
+        self.ui = ui
+
+    def notify(self, args):
+        try:
+            command = args.command
+            command.isRepeatable = False
+
+            on_execute = CommandExecuteHandler(
+                self.app, self.ui, self.object_class, self.parameters
+            )
+            command.execute.add(on_execute)
+            _handlers.append(on_execute)
+
+            preview_controller = DebouncedPreview(self.app, command)
+
+            on_preview = CommandExecuteHandler(
+                self.app, self.ui, self.object_class, self.parameters,
+                is_preview=True, preview_controller=preview_controller,
+            )
+            command.executePreview.add(on_preview)
+            _handlers.append(on_preview)
+
+            on_custom_preview = CustomPreviewEventHandler(preview_controller)
+            preview_controller.custom_event.add(on_custom_preview)
+            _handlers.append(on_custom_preview)
+
+            on_input_changed = InputChangedHandler(preview_controller)
+            command.inputChanged.add(on_input_changed)
+            _handlers.append(on_input_changed)
+
+            on_destroy = CommandDestroyHandler(self.ui, preview_controller)
+            command.destroy.add(on_destroy)
+            _handlers.append(on_destroy)
+
+            inputs = command.commandInputs
+            for parameter in self.parameters.parameter_list:
+                initial_value = adsk.core.ValueInput.createByReal(
+                    parameter.default_value
+                )
+                inputs.addValueInput(
+                    parameter.id,
+                    parameter.description,
+                    parameter.units,
+                    initial_value,
+                )
+
+            # Show an initial model without requiring the user to touch a field.
+            preview_controller.schedule()
+        except Exception:
+            if self.ui:
+                self.ui.messageBox('Failed:\n{}'.format(traceback.format_exc()))
+
+
+class Parameter:
+    """Definition of one value input shown in the Fusion command dialog."""
+
+    def __init__(self, name, units, description, default_value):
+        self.id = name
+        self.units = units
+        self.description = description
+        self.default_value = default_value
+
+
+class Parameters:
+    """Ordered collection of command input definitions."""
+
+    def __init__(self, storage_path=None):
+        self.parameter_list = []
+        self.parameter_dict = {}
+        self.storage_path = storage_path
+        self.saved_values = self._loadValues()
+
+    def _loadValues(self):
+        if not self.storage_path or not os.path.isfile(self.storage_path):
+            return {}
+        try:
+            with open(self.storage_path, 'r', encoding='utf-8') as config_file:
+                values = json.load(config_file)
+            if not isinstance(values, dict):
+                return {}
+            return {
+                key: float(value)
+                for key, value in values.items()
+                if isinstance(value, (int, float)) and math.isfinite(float(value))
+            }
+        except (OSError, ValueError, TypeError):
+            return {}
+
+    def saveValues(self, values):
+        if not self.storage_path:
+            return
+        try:
+            directory = os.path.dirname(self.storage_path)
+            if directory:
+                os.makedirs(directory, exist_ok=True)
+            temporary_path = self.storage_path + '.tmp'
+            serializable = {
+                key: float(value)
+                for key, value in values.items()
+                if isinstance(value, (int, float)) and math.isfinite(float(value))
+            }
+            with open(temporary_path, 'w', encoding='utf-8') as config_file:
+                json.dump(serializable, config_file, indent=2, sort_keys=True)
+            os.replace(temporary_path, self.storage_path)
+            self.saved_values = serializable
+        except (OSError, ValueError, TypeError):
+            # Preference persistence must never invalidate a valid model.
+            pass
+
+    def addParameter(self, name, units, description, default_value):
+        default_value = self.saved_values.get(name, default_value)
+        parameter = Parameter(name, units, description, default_value)
+        self.parameter_list.append(parameter)
+        self.parameter_dict[name] = parameter
+
+
+def createNewComponent(app):
+    """Backward-compatible helper retained for legacy callers."""
+    design = adsk.fusion.Design.cast(app.activeProduct)
+    return design.rootComponent.occurrences.addNewComponent(
+        adsk.core.Matrix3D.create()
+    ).component
+
+
+def run(parameters, command_id, created_object):
+    """Register and asynchronously launch the parameter command."""
+    global _handlers
+
+    app = adsk.core.Application.get()
+    ui = app.userInterface if app else None
+    try:
+        design = adsk.fusion.Design.cast(app.activeProduct)
+        if not design:
+            ui.messageBox(
+                'Open a Fusion Design document, switch to the Design workspace, '
+                'and run the script again.'
+            )
+            return
+
+        # Drop any completed prior invocation before retaining this command's
+        # handlers. The list must remain alive after this function returns.
+        _handlers.clear()
+
+        command_definitions = ui.commandDefinitions
+        command_definition = command_definitions.itemById(command_id)
+        if not command_definition:
+            command_definition = command_definitions.addButtonDefinition(
+                command_id,
+                'Create Cycloidal Drive Assembly',
+                'Create a parametric dual-disc cycloidal-drive assembly',
+                '',
+            )
+
+        on_created = CommandCreatedHandler(
+            app, ui, created_object, parameters
+        )
+        command_definition.commandCreated.add(on_created)
+        _handlers.append(on_created)
+
+        # Command execution can now complete asynchronously. Prevent Fusion
+        # from terminating this script and releasing the handlers in between.
+        adsk.autoTerminate(False)
+        if not command_definition.execute():
+            raise RuntimeError(
+                'Fusion refused to start the cycloidal-drive parameter command.'
+            )
+    except Exception:
+        if ui:
+            ui.messageBox('Failed:\n{}'.format(traceback.format_exc()))
+        _handlers.clear()
+        adsk.terminate()
