@@ -6,27 +6,20 @@ import os
 import adsk.core
 import adsk.fusion
 
-from . import bearing
-from . import bearing_geometry
+from . import bearing_interface
 from . import fusionUtils
 from . import geometry
 
 
 def run(context):
-    """Show the simplified Fusion command dialog."""
+    """Show the simplified gearbox and Onshape-interface dialog."""
     config_path = os.path.join(os.path.dirname(__file__), 'last_config.json')
     parameters = fusionUtils.Parameters(config_path)
 
     parameters.addBoolParameter(
-        'standaloneBearingOnly',
-        'Generate standalone bearing only',
-        False,
-    )
-    parameters.addBoolParameter(
         'integratedBearings',
-        'Use integrated eccentric bearings',
+        'Prepare Onshape bearing interfaces',
         True,
-        mode='gearbox',
     )
     parameters.addBoolParameter(
         'advancedToleranceSettings',
@@ -34,142 +27,71 @@ def run(context):
         False,
     )
 
-    # Normal gearbox controls.
     parameters.addParameter(
-        'discThickness', 'mm', 'Cycloidal disc thickness', 1.000,
-        mode='gearbox',
+        'discThickness', 'mm', 'Cycloidal disc / bearing width', 1.000,
     )
     parameters.addParameter(
         'discGap', 'mm', 'Gap between the two discs', 0.100,
-        mode='gearbox',
     )
     parameters.addParameter(
         'pinCircleRadius', 'mm', 'Ring pin-circle radius', 5.000,
-        mode='gearbox',
     )
     parameters.addParameter(
         'ringPinCount', '', 'Number of fixed ring pins', 50,
-        mode='gearbox',
     )
     parameters.addParameter(
         'eccentricityRatio', '', 'Eccentricity / ring-roller radius', 0.5,
-        mode='gearbox',
     )
     parameters.addParameter(
         'shaftDiameter', 'mm', 'Motor / input shaft diameter', 2.800,
-        mode='gearbox',
     )
     parameters.addParameter(
-        'camWallThickness', 'mm', 'Printed race minimum wall', 0.300,
-        mode='gearbox',
+        'camWallThickness', 'mm', 'Bearing race minimum wall', 0.300,
     )
     parameters.addParameter(
         'outputPinCount', '', 'Number of output rollers', 6,
-        mode='gearbox',
     )
     parameters.addParameter(
         'outputPinDiameter', 'mm', 'Output roller outside diameter', 0.600,
-        mode='gearbox',
     )
     parameters.addParameter(
         'outputPinCircleDiameter', 'mm',
         'Output roller pitch-circle diameter', 6.500,
-        mode='gearbox',
+    )
+    parameters.addParameter(
+        'bearingBallDiameter', 'mm', 'Onshape bearing ball diameter', 0.595,
+    )
+    parameters.addParameter(
+        'bearingBallCount', '', 'Onshape balls per bearing', 12,
     )
 
-    # The only bearing controls normally needed.
-    parameters.addParameter(
-        'bearingBallDiameter', 'mm', 'Bearing ball diameter', 0.595,
-    )
-    parameters.addParameter(
-        'bearingBallCount', '', 'Balls per bearing', 12,
-    )
-
-    # Standalone dimensions follow the supplied FeatureScript: "diameter" is
-    # the ball pitch diameter, not the bearing bore.
-    parameters.addParameter(
-        'standaloneBearingBoreDiameter', 'mm',
-        '[Standalone] Bore diameter', 3.785335516, mode='standalone',
-    )
-    parameters.addParameter(
-        'standaloneBearingPitchDiameter', 'mm',
-        '[Standalone] Ball pitch diameter', 5.000, mode='standalone',
-    )
-    parameters.addParameter(
-        'standaloneBearingOuterDiameter', 'mm',
-        '[Standalone] Outside diameter', 6.000, mode='standalone',
-    )
-    parameters.addParameter(
-        'standaloneBearingWidth', 'mm',
-        '[Standalone] Bearing width', 1.000, mode='standalone',
-    )
-
-    # Hidden X1 Carbon / high-quality FDM preset. These appear only when the
-    # advanced checkbox is enabled.
+    # Hidden high-quality FDM defaults for a calibrated Bambu X1 Carbon.
     parameters.addParameter(
         'shaftRadialClearance', 'mm', 'Shaft-bore radial clearance', 0.015,
-        advanced=True, mode='gearbox',
+        advanced=True,
     )
     parameters.addParameter(
-        'camRadialClearance', 'mm', 'Cam-to-disc radial clearance', 0.020,
-        advanced=True, mode='gearbox',
+        'camRadialClearance', 'mm', 'Bearing-to-disc radial clearance', 0.020,
+        advanced=True,
     )
     parameters.addParameter(
         'outputHoleRadialClearance', 'mm',
-        'Output-hole radial clearance', 0.020,
-        advanced=True, mode='gearbox',
+        'Output-hole radial clearance', 0.020, advanced=True,
     )
     parameters.addParameter(
         'bearingRaceClearance', 'mm',
-        'Ball-to-race radial clearance', 0.020, advanced=True,
-    )
-    parameters.addParameter(
-        'bearingRaceSeparation', 'mm',
-        'Inner/outer race radial separation', 0.200, advanced=True,
-    )
-    parameters.addParameter(
-        'bearingAxialWallThickness', 'mm',
-        'Race axial wall at each side', 0.080, advanced=True,
-    )
-    parameters.addParameter(
-        'bearingCageBallClearance', 'mm',
-        'Cage-to-ball clearance', 0.025, advanced=True,
-    )
-    parameters.addParameter(
-        'bearingCageRaceClearance', 'mm',
-        'Cage-to-race clearance', 0.030, advanced=True,
+        'Onshape margin', 0.020, advanced=True,
     )
     parameters.addParameter(
         'bearingCageSlotWidth', 'mm',
-        'Repeated cage-slot width', 0.100, advanced=True,
+        'Onshape slot_width', 0.100, advanced=True,
     )
     parameters.addParameter(
         'bearingCageSlotOffset', 'mm',
-        'Repeated cage-slot offset', 0.200, advanced=True,
-    )
-    parameters.addParameter(
-        'bearingShoulderThickness', 'mm',
-        'Cam bearing shoulder thickness', 0.040,
-        advanced=True, mode='integrated',
-    )
-    parameters.addParameter(
-        'bearingShoulderWidth', 'mm',
-        'Cam bearing shoulder radial width', 0.100,
-        advanced=True, mode='integrated',
-    )
-    parameters.addParameter(
-        'bearingAxialClearance', 'mm',
-        'Clearance between center shoulders', 0.010,
-        advanced=True, mode='integrated',
-    )
-    parameters.addParameter(
-        'standaloneBearingMinimumRaceWall', 'mm',
-        '[Standalone] Minimum race wall', 0.100,
-        advanced=True, mode='standalone',
+        'Onshape slot_offset', 0.200, advanced=True,
     )
 
-    fusionUtils.run(parameters, 'CycloidalDriveAssemblyV8', CreatedObject())
-
+    fusionUtils.run(parameters, 'CycloidalDriveAssemblyV9', CreatedObject())
 
 class CreatedObject:
     """Build the Fusion components after the command inputs are accepted."""
@@ -196,12 +118,6 @@ class CreatedObject:
         root = design.rootComponent
         assembly = root
 
-        if self.parameters['standaloneBearingOnly']:
-            standalone_dimensions = bearing_geometry.derive_standalone(
-                self.parameters
-            )
-            bearing.create_standalone(assembly, standalone_dimensions)
-            return
 
         dimensions = geometry.derive_dimensions(self.parameters)
 
@@ -230,13 +146,15 @@ class CreatedObject:
         )
 
         if dimensions['integrated_bearings']:
-            bearing.create_integrated(
+            _create_bearing_interfaces(
                 assembly,
                 dimensions['bearing_dimensions'],
                 eccentricity,
                 thickness,
                 gap,
                 dimensions['stack_height'],
+                dimensions['shaft_bore_radius'],
+                dimensions['cam_base_radius'],
             )
         else:
             _create_camshaft(
@@ -253,6 +171,11 @@ class CreatedObject:
             dimensions['output_circle_radius'], dimensions['output_pin_radius'],
             dimensions['stack_height'], dimensions['output_pin_count'],
         )
+        if dimensions['bearing_dimensions']:
+            return bearing_interface.report_text(
+                dimensions['bearing_dimensions'], eccentricity, gap
+            )
+        return None
 
 
 def _occurrence_transform(rotation, x, y, z):
@@ -375,6 +298,130 @@ def _create_disc(
     )
     holes_sketch.isVisible = False
 
+
+def _annular_profile(sketch):
+    for index in range(sketch.profiles.count):
+        profile = sketch.profiles.item(index)
+        if profile.profileLoops.count == 2:
+            return profile
+    raise RuntimeError('Fusion could not identify the annular merge-shell profile.')
+
+
+def _create_bearing_interfaces(
+    parent, dimensions, eccentricity, disc_thickness, disc_gap,
+    stack_height, shaft_bore_radius, sleeve_outer_radius,
+):
+    """Create simple solids that imported Onshape races can overlap and join."""
+    occurrence = parent.occurrences.addNewComponent(adsk.core.Matrix3D.create())
+    component = occurrence.component
+    component.name = 'Input sleeve + Onshape inner-race merge lands'
+
+    sleeve_sketch = component.sketches.add(component.xYConstructionPlane)
+    sleeve_sketch.sketchCurves.sketchCircles.addByCenterRadius(
+        adsk.core.Point3D.create(0, 0, 0), sleeve_outer_radius
+    )
+    sleeve = _extrude(
+        component, sleeve_sketch.profiles.item(0), stack_height,
+        adsk.fusion.FeatureOperations.NewBodyFeatureOperation,
+    )
+    sleeve.bodies.item(0).name = 'Input sleeve and inner-race merge lands'
+    sleeve_sketch.isVisible = False
+
+    first_sketch = component.sketches.add(component.xYConstructionPlane)
+    first_sketch.sketchCurves.sketchCircles.addByCenterRadius(
+        adsk.core.Point3D.create(eccentricity, 0, 0),
+        dimensions['inner_merge_land_radius'],
+    )
+    _extrude(
+        component, first_sketch.profiles.item(0), disc_thickness,
+        adsk.fusion.FeatureOperations.JoinFeatureOperation,
+    )
+    first_sketch.isVisible = False
+
+    second_plane = _offset_plane(component, disc_thickness + disc_gap)
+    second_sketch = component.sketches.add(second_plane)
+    second_sketch.sketchCurves.sketchCircles.addByCenterRadius(
+        adsk.core.Point3D.create(-eccentricity, 0, 0),
+        dimensions['inner_merge_land_radius'],
+    )
+    _extrude(
+        component, second_sketch.profiles.item(0), disc_thickness,
+        adsk.fusion.FeatureOperations.JoinFeatureOperation,
+    )
+    second_sketch.isVisible = False
+    second_plane.isLightBulbOn = False
+
+    shaft_sketch = component.sketches.add(component.xYConstructionPlane)
+    shaft_sketch.sketchCurves.sketchCircles.addByCenterRadius(
+        adsk.core.Point3D.create(0, 0, 0), shaft_bore_radius
+    )
+    _extrude(
+        component, shaft_sketch.profiles.item(0), stack_height,
+        adsk.fusion.FeatureOperations.CutFeatureOperation,
+    )
+    shaft_sketch.isVisible = False
+
+    rows = (
+        ('1', eccentricity, 0),
+        ('2', -eccentricity, disc_thickness + disc_gap),
+    )
+    for label, x_position, z_position in rows:
+        shell_occurrence = parent.occurrences.addNewComponent(
+            _occurrence_transform(0, x_position, 0, z_position)
+        )
+        shell_component = shell_occurrence.component
+        shell_component.name = (
+            'PLACE ONSHAPE BEARING {} HERE - outer-race merge shell'.format(
+                label
+            )
+        )
+        shell_sketch = shell_component.sketches.add(
+            shell_component.xYConstructionPlane
+        )
+        circles = shell_sketch.sketchCurves.sketchCircles
+        circles.addByCenterRadius(
+            adsk.core.Point3D.create(0, 0, 0), dimensions['outer_radius']
+        )
+        circles.addByCenterRadius(
+            adsk.core.Point3D.create(0, 0, 0),
+            dimensions['outer_merge_shell_inner_radius'],
+        )
+        shell = _extrude(
+            shell_component, _annular_profile(shell_sketch), disc_thickness,
+            adsk.fusion.FeatureOperations.NewBodyFeatureOperation,
+        )
+        shell.bodies.item(0).name = (
+            'Combine imported outer race with this 1 mm overlap shell'
+        )
+        shell_sketch.isVisible = False
+
+    mm = lambda value: value * 10
+    specification = parent.occurrences.addNewComponent(
+        adsk.core.Matrix3D.create()
+    ).component
+    specification.name = (
+        'ONSHAPE INPUTS - diameter {:.3f} - outer {:.3f} - width {:.3f} mm'.format(
+            mm(dimensions['pitch_radius'] * 2),
+            mm(dimensions['outer_radius'] * 2),
+            mm(dimensions['width']),
+        )
+    )
+    bore_note = specification.occurrences.addNewComponent(
+        adsk.core.Matrix3D.create()
+    ).component
+    bore_note.name = 'CUT IMPORTED INNER BORE TO {:.3f} mm'.format(
+        mm(dimensions['finished_inner_radius'] * 2)
+    )
+    ball_note = specification.occurrences.addNewComponent(
+        adsk.core.Matrix3D.create()
+    ).component
+    ball_note.name = (
+        'balls {} x {:.3f} mm - margin {:.3f} - slots {:.3f} / {:.3f} mm'.format(
+            dimensions['ball_count'], mm(dimensions['ball_diameter']),
+            mm(dimensions['margin']), mm(dimensions['slot_width']),
+            mm(dimensions['slot_offset']),
+        )
+    )
 
 def _create_camshaft(
     parent, disc_thickness, disc_gap, stack_height, eccentricity,

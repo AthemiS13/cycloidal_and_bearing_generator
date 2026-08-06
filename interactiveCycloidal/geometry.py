@@ -7,9 +7,9 @@ do not attach units; callers must pass every length in one consistent unit.
 import math
 
 try:
-    from . import bearing_geometry
+    from . import bearing_interface
 except ImportError:
-    import bearing_geometry
+    import bearing_interface
 
 
 def get_point(t, pin_circle_radius, ring_roller_radius, eccentricity, ring_pin_count):
@@ -103,17 +103,18 @@ def derive_dimensions(values):
         )
 
     shaft_bore_radius = values['shaftDiameter'] / 2 + values['shaftRadialClearance']
-    integrated_bearings = bool(values.get('integratedBearings', False))
+    bearing_interfaces = bool(values.get('integratedBearings', False))
     bearing_dimensions = None
-    if integrated_bearings:
-        bearing_dimensions = bearing_geometry.derive_integrated(
+    if bearing_interfaces:
+        bearing_dimensions = bearing_interface.derive(
             values,
             eccentricity,
             shaft_bore_radius,
             values['discThickness'],
-            values['discGap'],
         )
-        cam_base_radius = bearing_dimensions['sleeve_outer_radius']
+        cam_base_radius = (
+            shaft_bore_radius + bearing_dimensions['merge_overlap']
+        )
         cam_outer_radius = bearing_dimensions['outer_radius']
     else:
         cam_base_radius = shaft_bore_radius + values['camWallThickness']
@@ -138,14 +139,6 @@ def derive_dimensions(values):
         )
 
     minimum_output_pcd = 2 * (disc_bore_radius + output_hole_radius)
-    if bearing_dimensions:
-        minimum_output_pcd = max(
-            minimum_output_pcd,
-            2 * (
-                bearing_dimensions['shoulder_outer_radius']
-                + output_pin_radius
-            ),
-        )
     maximum_output_pcd = 2 * (profile_root_radius - output_hole_radius)
     if minimum_output_pcd >= maximum_output_pcd:
         raise ValueError(
@@ -165,19 +158,6 @@ def derive_dimensions(values):
             'drive.'.format(minimum_pcd * 10)
         )
 
-    if (
-        bearing_dimensions
-        and output_circle_radius - output_pin_radius
-        <= bearing_dimensions['shoulder_outer_radius']
-    ):
-        minimum_pcd = 2 * (
-            bearing_dimensions['shoulder_outer_radius'] + output_pin_radius
-        )
-        raise ValueError(
-            'The output rollers intersect the bearing shoulders. Increase '
-            'Output roller PCD to more than {:.3f} mm, use smaller balls, or '
-            'enlarge the drive.'.format(minimum_pcd * 10)
-        )
 
     if output_circle_radius + output_hole_radius >= profile_root_radius:
         maximum_pcd = 2 * (profile_root_radius - output_hole_radius)
@@ -203,7 +183,7 @@ def derive_dimensions(values):
         'shaft_bore_radius': shaft_bore_radius,
         'cam_base_radius': cam_base_radius,
         'cam_outer_radius': cam_outer_radius,
-        'integrated_bearings': integrated_bearings,
+        'integrated_bearings': bearing_interfaces,
         'bearing_dimensions': bearing_dimensions,
         'disc_bore_radius': disc_bore_radius,
         'output_pin_radius': output_pin_radius,

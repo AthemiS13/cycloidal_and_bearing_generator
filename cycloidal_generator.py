@@ -2,8 +2,7 @@
 
 import importlib
 
-from interactiveCycloidal import bearing
-from interactiveCycloidal import bearing_geometry
+from interactiveCycloidal import bearing_interface
 from interactiveCycloidal import fusionUtils
 from interactiveCycloidal import geometry
 from interactiveCycloidal import cycloidal
@@ -12,11 +11,10 @@ from interactiveCycloidal import cycloidal
 def run(context):
     """Reload every local module, then show the input dialog."""
     # Fusion keeps the Python process alive between script runs. Reload the
-    # bearing modules explicitly so installing an update cannot leave V6
-    # geometry cached behind the V8 command dialog.
+    # interface modules explicitly so installing an update cannot leave old
+    # geometry cached behind the V9 command dialog.
     importlib.reload(fusionUtils)
-    importlib.reload(bearing_geometry)
-    importlib.reload(bearing)
+    importlib.reload(bearing_interface)
     importlib.reload(geometry)
     importlib.reload(cycloidal)
     cycloidal.run(context)

@@ -16,16 +16,14 @@ def run(context):
         if script_directory not in sys.path:
             sys.path.insert(0, script_directory)
 
-        from interactiveCycloidal import bearing
-        from interactiveCycloidal import bearing_geometry
+        from interactiveCycloidal import bearing_interface
         from interactiveCycloidal import fusionUtils
         from interactiveCycloidal import geometry
         from interactiveCycloidal import cycloidal
 
         # Fusion keeps one Python process alive and caches imported modules.
         # Reload the edited source so rerunning never executes a stale version.
-        importlib.reload(bearing_geometry)
-        importlib.reload(bearing)
+        importlib.reload(bearing_interface)
         importlib.reload(fusionUtils)
         importlib.reload(geometry)
         importlib.reload(cycloidal)

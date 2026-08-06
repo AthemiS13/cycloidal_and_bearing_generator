@@ -75,15 +75,25 @@ class CommandExecuteHandler(adsk.core.CommandEventHandler):
                     )
                 self.object_class.parameters[parameter.id] = value
 
-            self.object_class.build(self.app, self.ui)
+            report = self.object_class.build(self.app, self.ui)
             if self.is_preview:
                 # Keep preview geometry transactional so Fusion replaces it on
                 # the next preview and still performs the final execute on OK.
                 args.isValidResult = False
-                _set_status(inputs, '<b>Preview updated.</b>')
+                if report:
+                    _set_status(
+                        inputs,
+                        '<b>Preview updated.</b><br>'
+                        + report.replace('&', '&amp;').replace('<', '&lt;')
+                        .replace('>', '&gt;').replace('\n', '<br>'),
+                    )
+                else:
+                    _set_status(inputs, '<b>Preview updated.</b>')
             else:
                 self.parameters.saveValues(self.object_class.parameters)
                 args.isValidResult = True
+                if report and self.ui:
+                    self.ui.messageBox(report, 'Onshape bearing parameters')
         except Exception as error:
             if self.is_preview:
                 _set_status(
@@ -297,7 +307,7 @@ class CommandCreatedHandler(adsk.core.CommandCreatedEventHandler):
                 STATUS_INPUT_ID,
                 'Preview status',
                 'Waiting for preview...',
-                2,
+                14,
                 True,
             )
 

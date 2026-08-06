@@ -3,9 +3,9 @@
     "type": "script",
     "author": "mawildoer; modernized by Codex",
     "description": {
-        "": "Parametric cycloidal-drive and FeatureScript-style three-part bearing generator"
+        "": "Cycloidal-drive generator with Onshape bearing interfaces and parameter report"
     },
-    "version": "3.2.0",
+    "version": "3.3.0",
     "supportedOS": "windows|mac",
     "editEnabled": true,
     "iconFilename": "ScriptIcon.svg"

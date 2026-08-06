@@ -1,97 +1,98 @@
-# Cycloidal Drive Assembly Generator for Fusion
+# Cycloidal Drive Generator for Fusion
 
-This modernized version of `mawildoer/cycloidal_generator` creates either a
-complete dual-disc cycloidal-drive reference assembly or the configurable
-three-part bearing reconstructed from the supplied Onshape FeatureScript.
+This version generates a dual-disc cycloidal gearbox prepared for bearings
+created with the supplied Onshape FeatureScript. It deliberately does not try
+to construct the bearing races or cage in Fusion.
 
-Run `cycloidal_generator.py` from Fusion's **Scripts and Add-Ins** dialog. The
-command keeps its dialog open while showing a debounced live preview and stores
-the last successful configuration.
+Run `cycloidal_generator-master.py` from Fusion's **Scripts and
+Add-Ins** dialog. The command keeps its dialog open, waits 1.25 seconds after
+typing stops, previews the assembly, and remembers the last successful values.
 
-## Simple controls and FDM preset
+## Onshape bearing workflow
 
-The default dialog exposes only the dimensions that define the mechanism:
-gearbox/disc dimensions, shaft size, roller layout, bearing ball diameter, and
-ball count. Enable **Advanced tolerance settings** only when you need to tune
-fits.
+Enable **Prepare Onshape bearing interfaces**. Fusion then creates:
 
-With that box off, the generator forces its high-quality FDM preset even if an
-older saved configuration contains different hidden values. The preset uses:
+- a hollow input sleeve with two opposite eccentric inner-race merge lands;
+- two thin outer-race merge shells, each in a component whose local origin is
+  exactly the required bearing centre and bottom face;
+- cycloidal-disc bores sized for the calculated bearing outside diameter plus
+  the FDM running clearance;
+- an **ONSHAPE INPUTS** component in the Fusion browser containing the critical
+  dimensions in its component names.
+
+The preview status and the message shown after pressing OK provide all Onshape
+values:
+
+- `diameter` - ball pitch-circle diameter;
+- `outer_diameter`;
+- `width`;
+- `balls_count`;
+- `balls_diameter`;
+- `margin`;
+- `slot_width`;
+- `slot_offset`;
+- finished inner-bore target;
+- both Fusion placement coordinates.
+
+The supplied FeatureScript does not expose its final inner bore as a
+configuration input. After importing the Onshape bearing, cut its inner race to
+the reported **FINISHED INNER BORE TARGET**.
+
+Align each imported bearing's cylindrical axis and bottom face to the matching
+component origin, combine its inner race with the input-sleeve merge land, and
+combine its outer race with the thin outer merge shell.
+
+## Automatic sizing
+
+The bearing envelope accounts for ball diameter, Onshape margin, requested race
+wall, shaft diameter, shaft clearance, and eccentricity. It respects the
+FeatureScript's 40 mm minimum ball-pitch diameter and 50 mm minimum outside
+diameter. The outside-to-inside diameter difference is never allowed below
+9 mm.
+
+With the standard 28 mm motor, 5.95 mm balls, and current X1 Carbon preset, the
+default result is:
+
+- finished inner bore: 29.871 mm;
+- Onshape `diameter`: 42.221 mm;
+- outside diameter: 54.571 mm;
+- width: 10.000 mm.
+
+These numbers update when any gearbox parameter changes.
+
+## FDM defaults
+
+With **Advanced tolerance settings** hidden, the generator uses:
 
 - 0.15 mm radial shaft-bore clearance;
-- 0.20 mm cam, output-hole, and ball-to-race radial clearance;
-- 0.25 mm cage-to-ball clearance;
-- 0.30 mm cage-to-race clearance.
+- 0.20 mm bearing-to-disc radial clearance;
+- 0.20 mm output-hole radial clearance;
+- 0.20 mm Onshape bearing margin;
+- 1.00 mm cage slot width;
+- 2.00 mm cage slot offset;
+- 1.00 mm solid overlap at each Fusion combine interface.
 
-These values are practical starting points for a well-calibrated Bambu X1
-Carbon, not a substitute for a small fit coupon in the final material and print
-orientation.
+## Generated gearbox
 
-## Bearing geometry
+The result also includes two phase-balanced cycloidal discs, fixed ring pins,
+output-carrier rollers, the hollow eccentric input sleeve, and named components
+for both Onshape bearing locations.
 
-The bearing generator now follows the supplied FeatureScript's dimensional
-meaning and topology:
-
-- **Ball pitch diameter** is the diameter of the circle through the ball
-  centres. It is not the bore diameter.
-- Both circular race grooves are centred on that pitch circle.
-- The groove radius is `ball radius + ball-to-race clearance`.
-- Each circular contact arc changes into the straight race wall through the
-  same 45-degree tangent used by the FeatureScript.
-- The result contains exactly three printable components: inner race, outer
-  race, and a separator cage with spherical pockets plus two repeated loading
-  relief slots at every ball position.
-- It intentionally does not create ball solids. Install real balls of the
-  requested diameter in the printed races and cage.
-
-Turn on **Generate standalone bearing only** to hide the gearbox controls and
-show bore diameter, ball pitch diameter, outside diameter, and width.
-
-With **Use integrated eccentric bearings** enabled in gearbox mode, the two
-inner raceways are fused into the input sleeve at opposite eccentric offsets.
-Each matching outer race is also the cam that drives one cycloidal disc. Axial
-shoulders retain the disc/race components and the two separator cages are
-created as separate printable parts.
-
-## Cycloidal assembly
-
-Gearbox mode creates:
-
-- two cycloidal discs on opposite eccentric journals;
-- correctly phase-clocked profiles and output holes;
-- a hollow input sleeve with two offset inner bearing raceways;
-- two outer-race eccentric cams with axial retaining shoulders;
-- two patterned separator cages with paired relief slots;
-- fixed ring pins and output-carrier rollers;
-- separate, clearly named Fusion components for continued mechanical design.
-
-The default shaft diameter is 28 mm. If that shaft, 5.95 mm balls, and the
-requested output layout cannot fit inside the disc, the preview status reports
-the conflicting dimension instead of generating intersecting solids.
-
-## Output-hole relationship
-
-Each output-hole radius is calculated as:
+Each output-hole radius remains:
 
 `output roller radius + eccentricity + radial clearance`
 
-The output rollers belong on a rotating output flange or carrier; they are not
-stationary housing screws.
-
-## Two-disc phasing
-
-The second cam journal is 180 degrees opposite the first. The second disc is
-rotated by `-180 degrees / (ring pin count - 1)`, while its output-hole pattern
-is clocked back by the opposite amount so both discs share one output carrier.
+The second eccentric station is 180 degrees opposite the first. The second disc
+is rotated by half a lobe pitch while its output-hole pattern is clocked back so
+both discs share one output carrier.
 
 ## Files
 
-- `cycloidal_generator.py` - Fusion entry point.
-- `interactiveCycloidal/cycloidal.py` - command definition and assembly builder.
-- `interactiveCycloidal/geometry.py` - cycloidal equations and validation.
-- `interactiveCycloidal/bearing_geometry.py` - FeatureScript-style bearing sizing.
-- `interactiveCycloidal/bearing.py` - Fusion bearing B-Rep construction.
-- `tests/` - pure-Python geometry regression tests.
-- `README_original.md` and `*_legacy.py` - original implementation retained for reference.
+- `cycloidal_generator-master.py` - folder-matched Fusion entry point.
+- `interactiveCycloidal/cycloidal.py` - dialog and Fusion construction.
+- `interactiveCycloidal/geometry.py` - cycloidal sizing and validation.
+- `interactiveCycloidal/bearing_interface.py` - Onshape bearing envelope,
+  inputs, placement, and merge-interface sizing.
+- `tests/` - pure-Python regression tests.
 
 The original project license remains in `LICENSE.md`.
