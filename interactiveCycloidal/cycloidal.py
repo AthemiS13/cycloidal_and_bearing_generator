@@ -13,7 +13,7 @@ from . import geometry
 
 
 def run(context):
-    """Show the Fusion command dialog and build the requested drive."""
+    """Show the simplified Fusion command dialog."""
     config_path = os.path.join(os.path.dirname(__file__), 'last_config.json')
     parameters = fusionUtils.Parameters(config_path)
 
@@ -24,52 +24,151 @@ def run(context):
     )
     parameters.addBoolParameter(
         'integratedBearings',
-        'Integrate two eccentric ball bearings into the gearbox',
+        'Use integrated eccentric bearings',
         True,
+        mode='gearbox',
+    )
+    parameters.addBoolParameter(
+        'advancedToleranceSettings',
+        'Advanced tolerance settings',
+        False,
     )
 
-    # Fusion API values are stored internally in centimetres. These defaults
-    # display as 10 mm, 28 mm, 50 mm, etc. in the command dialog.
-    parameters.addParameter('discThickness', 'mm', 'Cycloidal disc thickness', 1.000)
-    parameters.addParameter('discGap', 'mm', 'Gap between the two discs', 0.100)
-    parameters.addParameter('pinCircleRadius', 'mm', 'Ring pin-circle radius', 5.000)
-    parameters.addParameter('ringPinCount', '', 'Number of fixed ring pins', 50)
-    parameters.addParameter('eccentricityRatio', '', 'Eccentricity / ring-roller radius', 0.5)
+    # Normal gearbox controls.
+    parameters.addParameter(
+        'discThickness', 'mm', 'Cycloidal disc thickness', 1.000,
+        mode='gearbox',
+    )
+    parameters.addParameter(
+        'discGap', 'mm', 'Gap between the two discs', 0.100,
+        mode='gearbox',
+    )
+    parameters.addParameter(
+        'pinCircleRadius', 'mm', 'Ring pin-circle radius', 5.000,
+        mode='gearbox',
+    )
+    parameters.addParameter(
+        'ringPinCount', '', 'Number of fixed ring pins', 50,
+        mode='gearbox',
+    )
+    parameters.addParameter(
+        'eccentricityRatio', '', 'Eccentricity / ring-roller radius', 0.5,
+        mode='gearbox',
+    )
+    parameters.addParameter(
+        'shaftDiameter', 'mm', 'Motor / input shaft diameter', 2.800,
+        mode='gearbox',
+    )
+    parameters.addParameter(
+        'camWallThickness', 'mm', 'Printed race minimum wall', 0.300,
+        mode='gearbox',
+    )
+    parameters.addParameter(
+        'outputPinCount', '', 'Number of output rollers', 6,
+        mode='gearbox',
+    )
+    parameters.addParameter(
+        'outputPinDiameter', 'mm', 'Output roller outside diameter', 0.600,
+        mode='gearbox',
+    )
+    parameters.addParameter(
+        'outputPinCircleDiameter', 'mm',
+        'Output roller pitch-circle diameter', 6.500,
+        mode='gearbox',
+    )
 
-    parameters.addParameter('shaftDiameter', 'mm', 'Motor / input shaft diameter', 2.800)
-    parameters.addParameter('shaftRadialClearance', 'mm', 'Shaft-bore radial clearance', 0.000)
-    parameters.addParameter('camWallThickness', 'mm', 'Cam minimum wall thickness', 0.300)
-    parameters.addParameter('camRadialClearance', 'mm', 'Cam-to-disc radial clearance', 0.010)
+    # The only bearing controls normally needed.
+    parameters.addParameter(
+        'bearingBallDiameter', 'mm', 'Bearing ball diameter', 0.595,
+    )
+    parameters.addParameter(
+        'bearingBallCount', '', 'Balls per bearing', 12,
+    )
 
-    parameters.addParameter('outputPinCount', '', 'Number of output rollers', 6)
-    parameters.addParameter('outputPinDiameter', 'mm', 'Output roller outside diameter', 0.600)
-    parameters.addParameter('outputPinCircleDiameter', 'mm', 'Output roller pitch-circle diameter', 6.500)
-    parameters.addParameter('outputHoleRadialClearance', 'mm', 'Output-hole radial clearance', 0.010)
+    # Standalone dimensions follow the supplied FeatureScript: "diameter" is
+    # the ball pitch diameter, not the bearing bore.
+    parameters.addParameter(
+        'standaloneBearingBoreDiameter', 'mm',
+        '[Standalone] Bore diameter', 1.500, mode='standalone',
+    )
+    parameters.addParameter(
+        'standaloneBearingPitchDiameter', 'mm',
+        '[Standalone] Ball pitch diameter', 4.000, mode='standalone',
+    )
+    parameters.addParameter(
+        'standaloneBearingOuterDiameter', 'mm',
+        '[Standalone] Outside diameter', 5.000, mode='standalone',
+    )
+    parameters.addParameter(
+        'standaloneBearingWidth', 'mm',
+        '[Standalone] Bearing width', 0.800, mode='standalone',
+    )
 
-    # Bearing inputs shared by standalone and integrated generation.
-    parameters.addParameter('bearingBallDiameter', 'mm', 'Bearing ball diameter', 0.595)
-    parameters.addParameter('bearingBallCount', '', 'Balls per bearing', 12)
-    parameters.addParameter('bearingRaceClearance', 'mm', 'Raceway radial clearance', 0.0025)
-    parameters.addParameter('bearingRingGap', 'mm', 'Inner/outer race separation', 0.020)
-    parameters.addParameter('bearingAxialWallThickness', 'mm', 'Race axial shoulder thickness', 0.050)
-    parameters.addParameter('bearingCageBallClearance', 'mm', 'Cage-to-ball clearance', 0.015)
-    parameters.addParameter('bearingCageRaceClearance', 'mm', 'Cage-to-race clearance', 0.010)
-    parameters.addParameter('bearingCageRadialWall', 'mm', 'Cage radial wall', 0.050)
-    parameters.addParameter('bearingCageAxialThickness', 'mm', 'Cage axial thickness', 0.100)
-    parameters.addParameter('bearingCageSplitWidth', 'mm', 'Cage assembly split width', 0.100)
+    # Hidden X1 Carbon / high-quality FDM preset. These appear only when the
+    # advanced checkbox is enabled.
+    parameters.addParameter(
+        'shaftRadialClearance', 'mm', 'Shaft-bore radial clearance', 0.015,
+        advanced=True, mode='gearbox',
+    )
+    parameters.addParameter(
+        'camRadialClearance', 'mm', 'Cam-to-disc radial clearance', 0.020,
+        advanced=True, mode='gearbox',
+    )
+    parameters.addParameter(
+        'outputHoleRadialClearance', 'mm',
+        'Output-hole radial clearance', 0.020,
+        advanced=True, mode='gearbox',
+    )
+    parameters.addParameter(
+        'bearingRaceClearance', 'mm',
+        'Ball-to-race radial clearance', 0.020, advanced=True,
+    )
+    parameters.addParameter(
+        'bearingRaceSeparation', 'mm',
+        'Inner/outer race radial separation', 0.200, advanced=True,
+    )
+    parameters.addParameter(
+        'bearingAxialWallThickness', 'mm',
+        'Race axial wall at each side', 0.080, advanced=True,
+    )
+    parameters.addParameter(
+        'bearingCageBallClearance', 'mm',
+        'Cage-to-ball clearance', 0.025, advanced=True,
+    )
+    parameters.addParameter(
+        'bearingCageRaceClearance', 'mm',
+        'Cage-to-race clearance', 0.030, advanced=True,
+    )
+    parameters.addParameter(
+        'bearingCageSplitWidth', 'mm',
+        'Cage loading-slot width', 0.100, advanced=True,
+    )
+    parameters.addParameter(
+        'bearingCageSlotOffset', 'mm',
+        'Cage loading-slot offset', 0.200, advanced=True,
+    )
+    parameters.addParameter(
+        'bearingShoulderThickness', 'mm',
+        'Cam bearing shoulder thickness', 0.040,
+        advanced=True, mode='integrated',
+    )
+    parameters.addParameter(
+        'bearingShoulderWidth', 'mm',
+        'Cam bearing shoulder radial width', 0.100,
+        advanced=True, mode='integrated',
+    )
+    parameters.addParameter(
+        'bearingAxialClearance', 'mm',
+        'Clearance between center shoulders', 0.010,
+        advanced=True, mode='integrated',
+    )
+    parameters.addParameter(
+        'standaloneBearingMinimumRaceWall', 'mm',
+        '[Standalone] Minimum race wall', 0.100,
+        advanced=True, mode='standalone',
+    )
 
-    # Integrated cam shoulders keep each cycloidal disc axially separated.
-    parameters.addParameter('bearingShoulderThickness', 'mm', 'Cam bearing shoulder thickness', 0.040)
-    parameters.addParameter('bearingShoulderWidth', 'mm', 'Cam bearing shoulder radial width', 0.100)
-    parameters.addParameter('bearingAxialClearance', 'mm', 'Clearance between center shoulders', 0.010)
-
-    # Used only when Generate standalone bearing only is checked.
-    parameters.addParameter('standaloneBearingBoreDiameter', 'mm', '[Standalone] Bore diameter', 1.500)
-    parameters.addParameter('standaloneBearingOuterDiameter', 'mm', '[Standalone] Outside diameter', 6.000)
-    parameters.addParameter('standaloneBearingWidth', 'mm', '[Standalone] Bearing width', 0.800)
-    parameters.addParameter('standaloneBearingMinimumRaceWall', 'mm', '[Standalone] Minimum race wall', 0.100)
-
-    fusionUtils.run(parameters, 'CycloidalDriveAssemblyV6', CreatedObject())
+    fusionUtils.run(parameters, 'CycloidalDriveAssemblyV7', CreatedObject())
 
 
 class CreatedObject:

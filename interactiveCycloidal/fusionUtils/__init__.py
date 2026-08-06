@@ -60,7 +60,14 @@ class CommandExecuteHandler(adsk.core.CommandEventHandler):
 
             for parameter in self.parameters.parameter_list:
                 current_input = inputs.itemById(parameter.id)
-                if parameter.kind == 'bool':
+                advanced_input = inputs.itemById('advancedToleranceSettings')
+                use_preset = (
+                    parameter.advanced
+                    and (not advanced_input or not bool(advanced_input.value))
+                )
+                if use_preset:
+                    value = parameter.preset_value
+                elif parameter.kind == 'bool':
                     value = bool(current_input.value)
                 else:
                     value = units_manager.evaluateExpression(
@@ -166,14 +173,40 @@ class CustomPreviewEventHandler(adsk.core.CustomEventHandler):
             )
 
 
+def _update_input_visibility(inputs, parameters):
+    standalone_input = inputs.itemById('standaloneBearingOnly')
+    advanced_input = inputs.itemById('advancedToleranceSettings')
+    standalone = bool(standalone_input.value) if standalone_input else False
+    advanced = bool(advanced_input.value) if advanced_input else False
+    integrated_input = inputs.itemById('integratedBearings')
+    integrated = bool(integrated_input.value) if integrated_input else False
+
+    for parameter in parameters.parameter_list:
+        current_input = inputs.itemById(parameter.id)
+        if not current_input:
+            continue
+        visible = True
+        if parameter.mode == 'gearbox':
+            visible = not standalone
+        elif parameter.mode == 'standalone':
+            visible = standalone
+        elif parameter.mode == 'integrated':
+            visible = not standalone and integrated
+        if parameter.advanced and not advanced:
+            visible = False
+        current_input.isVisible = visible
+
+
 class InputChangedHandler(adsk.core.InputChangedEventHandler):
-    def __init__(self, controller):
+    def __init__(self, controller, parameters):
         super().__init__()
         self.controller = controller
+        self.parameters = parameters
 
     def notify(self, args):
         if args.input.id == STATUS_INPUT_ID:
             return
+        _update_input_visibility(args.inputs, self.parameters)
         self.controller.schedule()
 
 
@@ -229,7 +262,9 @@ class CommandCreatedHandler(adsk.core.CommandCreatedEventHandler):
             preview_controller.custom_event.add(on_custom_preview)
             _handlers.append(on_custom_preview)
 
-            on_input_changed = InputChangedHandler(preview_controller)
+            on_input_changed = InputChangedHandler(
+                preview_controller, self.parameters
+            )
             command.inputChanged.add(on_input_changed)
             _handlers.append(on_input_changed)
 
@@ -266,6 +301,8 @@ class CommandCreatedHandler(adsk.core.CommandCreatedEventHandler):
                 True,
             )
 
+            _update_input_visibility(inputs, self.parameters)
+
             # Show an initial model without requiring the user to touch a field.
             preview_controller.schedule()
         except Exception:
@@ -276,12 +313,20 @@ class CommandCreatedHandler(adsk.core.CommandCreatedEventHandler):
 class Parameter:
     """Definition of one value input shown in the Fusion command dialog."""
 
-    def __init__(self, name, units, description, default_value, kind='value'):
+    def __init__(
+        self, name, units, description, default_value, kind='value',
+        advanced=False, mode='all', preset_value=None,
+    ):
         self.id = name
         self.units = units
         self.description = description
         self.default_value = default_value
+        self.preset_value = (
+            default_value if preset_value is None else preset_value
+        )
         self.kind = kind
+        self.advanced = advanced
+        self.mode = mode
 
 
 class Parameters:
@@ -330,16 +375,28 @@ class Parameters:
             # Preference persistence must never invalidate a valid model.
             pass
 
-    def addParameter(self, name, units, description, default_value):
-        default_value = self.saved_values.get(name, default_value)
-        parameter = Parameter(name, units, description, default_value)
+    def addParameter(
+        self, name, units, description, default_value,
+        advanced=False, mode='all',
+    ):
+        preset_value = default_value
+        default_value = self.saved_values.get(name, preset_value)
+        parameter = Parameter(
+            name, units, description, default_value,
+            advanced=advanced, mode=mode, preset_value=preset_value,
+        )
         self.parameter_list.append(parameter)
         self.parameter_dict[name] = parameter
 
-    def addBoolParameter(self, name, description, default_value):
-        saved_value = self.saved_values.get(name, float(default_value))
+    def addBoolParameter(
+        self, name, description, default_value,
+        advanced=False, mode='all',
+    ):
+        preset_value = bool(default_value)
+        saved_value = self.saved_values.get(name, float(preset_value))
         parameter = Parameter(
-            name, '', description, bool(saved_value), kind='bool'
+            name, '', description, bool(saved_value), kind='bool',
+            advanced=advanced, mode=mode, preset_value=preset_value,
         )
         self.parameter_list.append(parameter)
         self.parameter_dict[name] = parameter

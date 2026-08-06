@@ -1,8 +1,7 @@
-"""Pure bearing sizing and validation helpers.
+"""Bearing dimensions reconstructed from the supplied Onshape FeatureScript.
 
-All lengths use Fusion's internal centimetre unit.  The race model is a
-deep-groove radial bearing: both races are cut by the same toroidal ball path,
-and a split cage occupies a relieved channel around the ball equators.
+All lengths use Fusion's internal centimetre unit. The script's diameter input
+is the ball pitch diameter: both race grooves are centred on that circle.
 """
 
 import math
@@ -39,10 +38,13 @@ def _common(values):
         values, 'bearingBallDiameter', 'Bearing ball diameter'
     )
     race_clearance = _non_negative(
-        values, 'bearingRaceClearance', 'Bearing race clearance'
+        values, 'bearingRaceClearance', 'Ball-to-race clearance'
     )
-    ring_gap = _non_negative(
-        values, 'bearingRingGap', 'Bearing ring separation'
+    race_separation = _positive(
+        values, 'bearingRaceSeparation', 'Race radial separation'
+    )
+    axial_wall = _positive(
+        values, 'bearingAxialWallThickness', 'Race axial wall'
     )
     cage_ball_clearance = _non_negative(
         values, 'bearingCageBallClearance', 'Cage-to-ball clearance'
@@ -50,27 +52,19 @@ def _common(values):
     cage_race_clearance = _non_negative(
         values, 'bearingCageRaceClearance', 'Cage-to-race clearance'
     )
-    cage_radial_wall = _positive(
-        values, 'bearingCageRadialWall', 'Cage radial wall'
-    )
-    cage_axial_thickness = _positive(
-        values, 'bearingCageAxialThickness', 'Cage axial thickness'
-    )
     cage_split_width = _non_negative(
-        values, 'bearingCageSplitWidth', 'Cage split width'
+        values, 'bearingCageSplitWidth', 'Cage loading-slot width'
     )
-    axial_wall = _positive(
-        values, 'bearingAxialWallThickness', 'Race axial wall'
+    cage_slot_offset = _non_negative(
+        values, 'bearingCageSlotOffset', 'Cage loading-slot offset'
     )
 
     ball_radius = ball_diameter / 2
     groove_radius = ball_radius + race_clearance
-    cage_pocket_radius = ball_radius + cage_ball_clearance
-    cage_half_span = cage_pocket_radius + cage_radial_wall
-
-    if ring_gap >= ball_diameter:
+    cage_half_span = race_separation / 2 - cage_race_clearance
+    if cage_half_span <= 0:
         raise ValueError(
-            'Bearing ring separation must be smaller than the ball diameter.'
+            'Cage-to-race clearance consumes the entire gap between races.'
         )
 
     return {
@@ -78,60 +72,54 @@ def _common(values):
         'ball_diameter': ball_diameter,
         'ball_radius': ball_radius,
         'groove_radius': groove_radius,
-        'ring_gap': ring_gap,
+        'race_clearance': race_clearance,
+        'race_separation': race_separation,
+        'axial_wall': axial_wall,
         'cage_ball_clearance': cage_ball_clearance,
         'cage_race_clearance': cage_race_clearance,
-        'cage_radial_wall': cage_radial_wall,
-        'cage_axial_thickness': cage_axial_thickness,
         'cage_split_width': cage_split_width,
-        'cage_pocket_radius': cage_pocket_radius,
+        'cage_slot_offset': cage_slot_offset,
+        'cage_pocket_radius': ball_radius + cage_ball_clearance,
         'cage_half_span': cage_half_span,
-        'axial_wall': axial_wall,
     }
 
 
 def _finish(common, pitch_radius, bore_radius, outer_radius, width):
-    if bore_radius <= 0 or outer_radius <= bore_radius:
+    if bore_radius < 0 or outer_radius <= bore_radius:
         raise ValueError(
-            'Bearing outer diameter must be larger than its bore diameter.'
+            'Bearing outside diameter must be larger than its bore diameter.'
         )
 
     groove_radius = common['groove_radius']
-    axial_wall = common['axial_wall']
-    if width < 2 * (groove_radius + axial_wall):
-        minimum_width = 2 * (groove_radius + axial_wall)
+    if width < 2 * (groove_radius + common['axial_wall']):
+        minimum_width = 2 * (groove_radius + common['axial_wall'])
         raise ValueError(
             'Bearing width is too small for these balls. Use at least '
             '{:.3f} mm.'.format(minimum_width * 10)
+        )
+
+    if pitch_radius <= bore_radius or pitch_radius >= outer_radius:
+        raise ValueError(
+            'Ball pitch diameter must lie between the bore and outside diameter.'
         )
 
     inner_wall = pitch_radius - groove_radius - bore_radius
     outer_wall = outer_radius - pitch_radius - groove_radius
     if inner_wall <= 0 or outer_wall <= 0:
         raise ValueError(
-            'The ball diameter leaves no material in one or both bearing races.'
+            'The ball groove breaks through one of the bearing races.'
         )
 
-    cage_inner_radius = pitch_radius - common['cage_half_span']
-    cage_outer_radius = pitch_radius + common['cage_half_span']
-    relief_inner_radius = (
-        cage_inner_radius - common['cage_race_clearance']
+    inner_race_outer_radius = (
+        pitch_radius - common['race_separation'] / 2
     )
-    relief_outer_radius = (
-        cage_outer_radius + common['cage_race_clearance']
+    outer_race_inner_radius = (
+        pitch_radius + common['race_separation'] / 2
     )
-
-    minimum_bridge = 0.04  # 0.4 mm keeps each relieved printed race connected.
-    if relief_inner_radius - bore_radius < minimum_bridge:
-        raise ValueError(
-            'The cage channel leaves less than 0.4 mm connecting the inner '
-            'race. Increase the race wall or reduce cage clearances.'
-        )
-    if outer_radius - relief_outer_radius < minimum_bridge:
-        raise ValueError(
-            'The cage channel leaves less than 0.4 mm connecting the outer '
-            'race. Increase the race wall or reduce cage clearances.'
-        )
+    if inner_race_outer_radius <= bore_radius:
+        raise ValueError('The inner race has no radial body left.')
+    if outer_race_inner_radius >= outer_radius:
+        raise ValueError('The outer race has no radial body left.')
 
     chord = 2 * pitch_radius * math.sin(math.pi / common['ball_count'])
     required_chord = (
@@ -150,13 +138,13 @@ def _finish(common, pitch_radius, bore_radius, outer_radius, width):
             ),
         )
         raise ValueError(
-            'Bearing balls overlap at this pitch diameter. Use at most {} '
-            'balls or reduce their diameter.'.format(maximum_count)
+            'Bearing balls overlap. Use at most {} balls or increase the '
+            'ball pitch diameter.'.format(maximum_count)
         )
 
     if common['cage_split_width'] >= chord - common['ball_diameter']:
         raise ValueError(
-            'Cage split width is too large for the space between adjacent balls.'
+            'Cage loading-slot width is larger than the gap between balls.'
         )
 
     result = dict(common)
@@ -165,28 +153,26 @@ def _finish(common, pitch_radius, bore_radius, outer_radius, width):
         'outer_radius': outer_radius,
         'width': width,
         'pitch_radius': pitch_radius,
-        'inner_race_outer_radius': (
-            pitch_radius - common['ring_gap'] / 2
-        ),
-        'outer_race_inner_radius': (
-            pitch_radius + common['ring_gap'] / 2
-        ),
+        'inner_race_outer_radius': inner_race_outer_radius,
+        'outer_race_inner_radius': outer_race_inner_radius,
         'inner_wall': inner_wall,
         'outer_wall': outer_wall,
-        'cage_inner_radius': cage_inner_radius,
-        'cage_outer_radius': cage_outer_radius,
-        'relief_inner_radius': relief_inner_radius,
-        'relief_outer_radius': relief_outer_radius,
+        'cage_inner_radius': pitch_radius - common['cage_half_span'],
+        'cage_outer_radius': pitch_radius + common['cage_half_span'],
         'ball_chord': chord,
     })
     return result
 
 
 def derive_standalone(values):
-    """Size a bearing from explicit bore, outside diameter, and width."""
+    """Size the standalone bearing using the FeatureScript-style pitch input."""
     common = _common(values)
-    bore_radius = _positive(
+    bore_radius = _non_negative(
         values, 'standaloneBearingBoreDiameter', 'Standalone bearing bore'
+    ) / 2
+    pitch_radius = _positive(
+        values, 'standaloneBearingPitchDiameter',
+        'Standalone ball pitch diameter',
     ) / 2
     outer_radius = _positive(
         values, 'standaloneBearingOuterDiameter',
@@ -195,7 +181,6 @@ def derive_standalone(values):
     width = _positive(
         values, 'standaloneBearingWidth', 'Standalone bearing width'
     )
-    pitch_radius = (bore_radius + outer_radius) / 2
     result = _finish(
         common, pitch_radius, bore_radius, outer_radius, width
     )
@@ -224,19 +209,15 @@ def derive_standalone(values):
 def derive_integrated(
     values, eccentricity, shaft_bore_radius, disc_width, disc_gap
 ):
-    """Size one eccentric bearing row for the dual-disc camshaft."""
+    """Size one eccentric race pair around the offset shaft envelope."""
     common = _common(values)
     race_wall = _positive(
-        values, 'camWallThickness', 'Cam / bearing race wall'
+        values, 'camWallThickness', 'Printed race minimum wall'
     )
-    pitch_radius = (
-        shaft_bore_radius + eccentricity + race_wall
-        + common['groove_radius']
-    )
-    outer_radius = pitch_radius + common['groove_radius'] + race_wall
 
-    # The local bearing bore is an envelope around the off-centre shaft bore.
     local_bore_radius = shaft_bore_radius + eccentricity
+    pitch_radius = local_bore_radius + common['groove_radius'] + race_wall
+    outer_radius = pitch_radius + common['groove_radius'] + race_wall
     result = _finish(
         common, pitch_radius, local_bore_radius, outer_radius, disc_width
     )

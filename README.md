@@ -1,48 +1,70 @@
 # Cycloidal Drive Assembly Generator for Fusion
 
-This updated version of `mawildoer/cycloidal_generator` creates a complete
-reference assembly instead of only a single cycloidal outline.
+This modernized version of `mawildoer/cycloidal_generator` creates either a
+complete dual-disc cycloidal-drive reference assembly or the configurable
+three-part bearing reconstructed from the supplied Onshape FeatureScript.
 
-Run `cycloidal_generator.py` from Fusion's **Scripts and Add-Ins** dialog. It
-opens one parameter dialog and creates:
+Run `cycloidal_generator.py` from Fusion's **Scripts and Add-Ins** dialog. The
+command keeps its dialog open while showing a debounced live preview and stores
+the last successful configuration.
+
+## Simple controls and FDM preset
+
+The default dialog exposes only the dimensions that define the mechanism:
+gearbox/disc dimensions, shaft size, roller layout, bearing ball diameter, and
+ball count. Enable **Advanced tolerance settings** only when you need to tune
+fits.
+
+With that box off, the generator forces its high-quality FDM preset even if an
+older saved configuration contains different hidden values. The preset uses:
+
+- 0.15 mm radial shaft-bore clearance;
+- 0.20 mm cam, output-hole, and ball-to-race radial clearance;
+- 0.25 mm cage-to-ball clearance;
+- 0.30 mm cage-to-race clearance.
+
+These values are practical starting points for a well-calibrated Bambu X1
+Carbon, not a substitute for a small fit coupon in the final material and print
+orientation.
+
+## Bearing geometry
+
+The bearing generator now follows the supplied FeatureScript's dimensional
+meaning and topology:
+
+- **Ball pitch diameter** is the diameter of the circle through the ball
+  centres. It is not the bore diameter.
+- Both circular race grooves are centred on that pitch circle.
+- The groove radius is `ball radius + ball-to-race clearance`.
+- The result contains exactly three printable components: inner race, outer
+  race, and a split separator cage with patterned ball pockets.
+- It intentionally does not create ball solids. Install real balls of the
+  requested diameter in the printed races and cage.
+
+Turn on **Generate standalone bearing only** to hide the gearbox controls and
+show bore diameter, ball pitch diameter, outside diameter, and width.
+
+With **Use integrated eccentric bearings** enabled in gearbox mode, the two
+inner raceways are fused into the input sleeve at opposite eccentric offsets.
+Each matching outer race is also the cam that drives one cycloidal disc. Axial
+shoulders retain the disc/race components and the two separator cages are
+created as separate printable parts.
+
+## Cycloidal assembly
+
+Gearbox mode creates:
 
 - two cycloidal discs on opposite eccentric journals;
 - correctly phase-clocked profiles and output holes;
 - a hollow input sleeve with two offset inner bearing raceways;
-- two outer-race eccentric cams with axial disc-retaining shoulders;
-- two split ball cages and reference models of the real bearing balls;
+- two outer-race eccentric cams with axial retaining shoulders;
+- two split separator cages;
 - fixed ring pins and output-carrier rollers;
-- output holes automatically sized as roller radius + eccentricity + clearance;
 - separate, clearly named Fusion components for continued mechanical design.
 
-The default shaft diameter is 28 mm. Shaft, cam, disc, and output-hole
-clearances are separate inputs so the model can be adapted to machining,
-bearings, bushings, or 3D printing.
-
-## Bearing modes
-
-"Generate standalone bearing only" switches the command from the gearbox to a
-general deep-groove ball-bearing generator. It creates separate inner-race,
-outer-race, split-cage, and reference-ball components from the requested bore,
-outside diameter, width, ball diameter, ball count, and clearances.
-
-With "Integrate two eccentric ball bearings into the gearbox" enabled, the two
-inner raceways are fused into the hollow input sleeve at +eccentricity and
--eccentricity. Each matching outer race is the eccentric cam that drives one
-cycloidal disc. The raceways therefore remain concentric within each bearing;
-centering an inner race on the main shaft while offsetting only its outer race
-would be mechanically impossible.
-
-The default bearing ball diameter is 5.95 mm. The generator expands the cam
-bore around those balls and validates the remaining disc material, output-hole
-clearance, ball spacing, cage relief, axial race walls, and center-shoulder
-clearance. Some small gearbox configurations cannot physically contain a
-28 mm shaft, 5.95 mm balls, and the output rollers simultaneously. In that case
-the preview status reports the required dimensional change instead of creating
-intersecting solids.
-
-The modeled ball bodies are references for assembly checks. Use the real balls;
-do not print those bodies.
+The default shaft diameter is 28 mm. If that shaft, 5.95 mm balls, and the
+requested output layout cannot fit inside the disc, the preview status reports
+the conflicting dimension instead of generating intersecting solids.
 
 ## Output-hole relationship
 
@@ -50,14 +72,8 @@ Each output-hole radius is calculated as:
 
 `output roller radius + eccentricity + radial clearance`
 
-Equivalently, the hole diameter is the roller diameter plus twice the
-eccentricity plus twice the radial clearance. This lets the disc complete its
-eccentric orbit while transferring its slow rotation to the output rollers.
-
-The output rollers are intentionally a separate component named
-`Output rollers (attach to output carrier)`. They are torque-output pins and
-should be attached to a rotating output flange or carrier in the final design;
-they are not stationary housing screws.
+The output rollers belong on a rotating output flange or carrier; they are not
+stationary housing screws.
 
 ## Two-disc phasing
 
@@ -68,11 +84,11 @@ is clocked back by the opposite amount so both discs share one output carrier.
 ## Files
 
 - `cycloidal_generator.py` - Fusion entry point.
-- `interactiveCycloidal/cycloidal.py` - Fusion assembly builder.
-- interactiveCycloidal/geometry.py - cycloidal equations and validation.
-- interactiveCycloidal/bearing_geometry.py - bearing sizing and validation.
-- interactiveCycloidal/bearing.py - Fusion bearing B-Rep construction.
-- tests/ - pure-Python cycloidal and bearing regression tests.
+- `interactiveCycloidal/cycloidal.py` - command definition and assembly builder.
+- `interactiveCycloidal/geometry.py` - cycloidal equations and validation.
+- `interactiveCycloidal/bearing_geometry.py` - FeatureScript-style bearing sizing.
+- `interactiveCycloidal/bearing.py` - Fusion bearing B-Rep construction.
+- `tests/` - pure-Python geometry regression tests.
 - `README_original.md` and `*_legacy.py` - original implementation retained for reference.
 
 The original project license remains in `LICENSE.md`.
